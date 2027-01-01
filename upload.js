@@ -1,5 +1,5 @@
 import { db, doc, getDoc, getDocs, setDoc, deleteDoc, collection, writeBatch, serverTimestamp } from './firebase.js';
-import { FIELDS, ADJUSTMENTS, analyze, startMap, toSaved, extract, findDate, colLetter } from './parser.js';
+import { FIELDS, analyze, startMap, toSaved, extract, findDate, colLetter } from './parser.js';
 import { payslipHTML, niceDate, money } from './payslip.js';
 import { $, $$, esc, ask, friendly } from './ui.js';
 import { design, images } from './design.js';
@@ -37,9 +37,8 @@ async function readFile(file) {
   say('');
   review(findDate(rows, info.h));
 }
-// Company name and adjustment headings are kept on each payslip.
-const extras = () => ({ company: sheet.company, ...Object.fromEntries(ADJUSTMENTS.map(([k]) =>
-  [k + 'Label', (sheet.cols[map[k]]?.at(-1) || '').replace(/^ADJ(USTMENT)?\b\.?/, 'Adjustment')])) });
+// Company name (cell A1) is kept on each payslip.
+const extras = () => ({ company: sheet.company });
 
 function review(found) {
   const label = i => `${colLetter(i)}: ${sheet.cols[i].join(' › ') || '(blank)'}`;
