@@ -1,0 +1,55 @@
+:root{--primary:#1d4ed8;--text:#0f172a;--card:255,255,255;--cardA:.96;--radius:14px;--bg:#eef2f7;--overlay:0;--font:system-ui,sans-serif;--headFont:var(--font);--size:16px;
+--sWidth:460px;--sBg:#ffffff;--sBorder:#cbd5e1;--sRadius:14px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{font-size:var(--size)}
+body{margin:0;font-family:var(--font);color:var(--text);background:var(--bg);min-height:100vh}
+#bg{position:fixed;inset:0;z-index:-1;background-size:cover;background-position:center}
+#bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,var(--overlay))}
+h1,h2,h3{font-family:var(--headFont);margin:0 0 .4rem}
+h1{font-size:1.35rem}h3{margin-top:1rem}
+.top{display:flex;gap:1rem;align-items:center;padding:.9rem 1.2rem;background:rgba(var(--card),var(--cardA))}
+.top p{margin:0;font-size:.85rem}.top button{margin-left:auto}
+#logo{max-height:52px;max-width:140px}
+#headerImg{display:block;width:100%;max-height:240px;object-fit:cover}
+nav{display:flex;justify-content:center;gap:.4rem;padding:.7rem;flex-wrap:wrap}
+main{max-width:980px;margin:auto;padding:1rem}
+.card,.panel{background:rgba(var(--card),var(--cardA));border-radius:var(--radius);padding:1.2rem;box-shadow:0 4px 20px #0f172a14;margin-bottom:1rem}
+.narrow{max-width:420px;margin:2rem auto}
+label{display:block;font-size:.85rem;font-weight:600;margin:.6rem 0}
+input,select,textarea{display:block;width:100%;margin-top:.25rem;padding:.6rem;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff;color:#0f172a}
+input[type=checkbox]{display:inline;width:auto;margin-right:.4rem}
+input[type=color]{height:42px;padding:3px}
+button{font:inherit;font-weight:600;border:1px solid var(--primary);background:var(--primary);color:#fff;border-radius:8px;padding:.55rem 1rem;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+button.ghost,nav button,.seg button{background:#fff;color:var(--primary)}
+nav button.on,.seg button.on{background:var(--primary);color:#fff}
+button.link{background:none;border:0;color:var(--primary);text-decoration:underline;padding:0;font-size:.8rem}
+button.small{padding:.25rem .6rem;font-size:.8rem}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-bottom:.5rem}
+form>button{width:100%;margin-top:.6rem}
+.msg{color:#b91c1c;font-size:.9rem}.msg.ok{color:#15803d}
+.searchbox{width:100%;max-width:var(--sWidth);margin:0 auto 1rem;background:var(--sBg);border:1px solid var(--sBorder);border-radius:var(--sRadius);padding:1.2rem}
+.actions{display:flex;gap:.6rem;justify-content:center;margin:.8rem 0}
+.payslip{background:#fff;color:#0f172a;max-width:720px;margin:auto;padding:1.5rem;border-radius:var(--radius);box-shadow:0 4px 20px #0f172a1f}
+.payslip header{display:flex;gap:1rem;align-items:center;border-bottom:3px solid var(--primary);padding-bottom:.6rem}
+.payslip header img{max-height:56px;max-width:130px}.payslip header p{margin:0;letter-spacing:.2em;font-size:.8rem}
+.payslip dl div{display:flex;gap:.6rem}.payslip dt{width:7.5rem;flex:none;color:#475569}.payslip dd{margin:0;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:.88rem;margin:.6rem 0}
+th,td{padding:.32rem .4rem;border-bottom:1px solid #e2e8f0;text-align:left}
+.payslip th{background:#f1f5f9}
+.payslip td:not(:first-child):last-child,.payslip th:last-child,.payslip td:nth-child(2):not(:last-child),.payslip th:nth-child(2):not(:last-child){text-align:right}
+.total td{font-weight:700}
+.net{display:flex;justify-content:space-between;background:#1e293b;color:#fff;padding:.8rem;border-radius:8px;font-size:1.15rem}
+.note{font-size:.8rem;color:#475569;white-space:pre-line}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 1rem}
+.scroll{overflow:auto;max-height:420px}
+dialog{border:0;border-radius:14px;max-width:440px;width:92%;padding:1.2rem;box-shadow:0 10px 50px #0006}
+dialog::backdrop{background:#0f172a99}
+footer{text-align:center;font-size:.8rem;padding:1rem;white-space:pre-line}
+@media print{
+  body{background:#fff}#bg,.top,#headerImg,nav,footer,.searchbox,.actions,#view-upload,#view-admin{display:none!important}
+  main{padding:0;max-width:none}.payslip{box-shadow:none;padding:0;font-size:12px}th,td{padding:.18rem .4rem}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  @page{size:A4;margin:12mm}
+}

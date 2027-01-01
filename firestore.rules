@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // CHANGE THIS to your Google email (same as config.js)
+    function isOwner() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email in ['gong.tabudlong@gmail.com'];
+    }
+    function docAt(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    function myId() { return get(docAt('registrations', request.auth.uid)).data.empId; }
+    function isEmployee() {
+      return request.auth != null
+        && exists(docAt('registrations', request.auth.uid))
+        && exists(docAt('claims', myId()))
+        && get(docAt('claims', myId())).data.uid == request.auth.uid
+        && exists(docAt('masterlist', myId()));
+    }
+    function canUpload() { return isOwner() || (isEmployee() && exists(docAt('uploaders', myId()))); }
+
+    match /public/{d} { allow read: if true; allow write: if isOwner(); }
+
+    match /masterlist/{id} { allow read, write: if isOwner(); }
+
+    match /registrations/{uid} {
+      allow get: if isOwner() || (request.auth != null && request.auth.uid == uid);
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['empId', 'code'])
+        && exists(docAt('masterlist', request.resource.data.empId))
+        && get(docAt('masterlist', request.resource.data.empId)).data.code == request.resource.data.code;
+      allow delete: if isOwner();
+    }
+
+    // One registration per ID. "create" fails automatically if the ID is already claimed.
+    match /claims/{id} {
+      allow get: if true;
+      allow list, delete: if isOwner();
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'email'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && !exists(docAt('registrations', request.auth.uid))
+        && getAfter(docAt('registrations', request.auth.uid)).data.empId == id;
+    }
+
+    match /uploaders/{id} {
+      allow read: if isOwner() || (isEmployee() && myId() == id);
+      allow write: if isOwner();
+    }
+
+    match /payslips/{slip} {
+      allow read: if isOwner() || (isEmployee() && resource.data.empId == myId());
+      allow write: if canUpload();
+    }
+
+    match /payrolls/{date} { allow read, write: if canUpload(); }
+
+    match /config/mapping { allow read, write: if canUpload(); }
+    match /config/sheet { allow read, write: if isOwner(); }
+  }
+}
