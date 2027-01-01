@@ -20,7 +20,7 @@ export function payslipHTML(p, design = {}, logo = '') {
 </article>`;
 }
 
-export function downloadPDF(p, design = {}, logo = '') {
+export function makePDF(p, design = {}, logo = '') {
   const { jsPDF } = window.jspdf;
   const d = new jsPDF({ unit: 'mm', format: 'a4' });
   const L = 15, R = 195; let y = 16;
@@ -47,5 +47,60 @@ export function downloadPDF(p, design = {}, logo = '') {
   y += 5; d.setFillColor(30, 41, 59); d.rect(L, y - 5, R - L, 10, 'F'); d.setTextColor(255);
   font(12, true); text('NET PAY', L + 3, y + 1.5); text('PHP ' + money(p.values.net), R - 3, y + 1.5, { align: 'right' }); d.setTextColor(0);
   if (design.payslipNote) { font(8.5); text(d.splitTextToSize(design.payslipNote, R - L), L, y + 12); }
-  d.save(`Payslip_${p.empId}_${p.payDate}.pdf`);
+  return d.output('blob');
+}
+
+// Draws the payslip on a canvas, for "Save as image". No extra library needed.
+export function payslipCanvas(p, design = {}, logo = null) {
+  const W = 760, L = 32, R = W - 32, S = 2, v = p.values;
+  const cv = document.createElement('canvas');
+  const paint = c => {
+    let y = 32, x = L;
+    const text = (s, xx, yy, size = 14, bold = false, color = '#0f172a', align = 'left', max) => {
+      c.font = `${bold ? 700 : 400} ${size}px system-ui, -apple-system, Roboto, Arial, sans-serif`;
+      c.fillStyle = color; c.textAlign = align; c.fillText(String(s), xx, yy, max);
+    };
+    const box = (yy, h, color) => { c.fillStyle = color; c.fillRect(L, yy, R - L, h); };
+    const row = (a, b, amount, bold, head) => {
+      if (head) box(y, 24, '#f1f5f9');
+      text(a, L + 6, y + 17, 13, bold || head);
+      if (b !== '') text(b, 560, y + 17, 13, head, '#0f172a', 'right');
+      text(amount, R - 6, y + 17, 13, bold || head, '#0f172a', 'right');
+      box(y + 24, 1, '#e2e8f0'); y += 25;
+    };
+    if (logo) { const w = Math.min(130, 56 * logo.width / logo.height); c.drawImage(logo, L, y, w, w * logo.height / logo.width); x = L + w + 16; }
+    text(p.company || design.companyName || 'Company Name', x, y + 24, 22, true, '#0f172a', 'left', R - x);
+    text('PAYSLIP', x, y + 46, 12);
+    y += 62; box(y, 3, design.primary || '#1d4ed8'); y += 30;
+    for (const [k, val] of [['Name', p.name], ['Employee ID', p.empId], ['Payroll date', niceDate(p.payDate)]]) {
+      text(k, L, y, 14, false, '#475569'); text(val, L + 130, y, 14, true, '#0f172a', 'left', R - L - 130); y += 22;
+    }
+    y += 4; row('Earnings', 'Hours / Days', 'Amount', false, true);
+    for (const [k, label] of EARNINGS) row(label + (k === 'leave' ? ' (days)' : ''), money(v[k + '_h']), money(v[k + '_a']));
+    row('Gross Pay', '', money(v.gross), true);
+    y += 10; row('Deductions', '', 'Amount', false, true);
+    for (const [k, label] of DEDUCTIONS) row(label, '', money(v[k]));
+    row('Total Deduction', '', money(v.totalDed), true);
+    for (const [k, label] of ADJUSTMENTS) row(label, '', money(v[k]));
+    y += 12; box(y, 44, '#1e293b');
+    text('NET PAY', L + 14, y + 28, 17, false, '#fff'); text(money(v.net), R - 14, y + 28, 18, true, '#fff', 'right'); y += 44;
+    // wrap the optional note
+    for (const para of String(design.payslipNote || '').split('\n').filter(Boolean)) {
+      let line = '';
+      for (const word of para.split(' ')) {
+        c.font = '400 12px system-ui, sans-serif';
+        if (line && c.measureText(line + ' ' + word).width > R - L) { y += 18; text(line, L, y, 12, false, '#475569'); line = word; }
+        else line = line ? line + ' ' + word : word;
+      }
+      y += 18; text(line, L, y, 12, false, '#475569', 'left', R - L);
+    }
+    return y + 32;
+  };
+  cv.width = W * S; cv.height = 10;
+  const height = paint(cv.getContext('2d')); // first pass measures
+  cv.height = height * S;
+  const c = cv.getContext('2d');
+  c.scale(S, S); c.fillStyle = '#fff'; c.fillRect(0, 0, W, height);
+  paint(c);
+  return cv;
 }

@@ -2,7 +2,8 @@ import { OWNER_EMAILS } from './config.js';
 import { auth, db, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser,
   GoogleAuthProvider, signInWithPopup, updatePassword, doc, getDoc, getDocs, collection, query, where, orderBy, limit, writeBatch } from './firebase.js';
 import { empKey } from './parser.js';
-import { payslipHTML, downloadPDF, niceDate } from './payslip.js';
+import { payslipHTML, makePDF, payslipCanvas, niceDate } from './payslip.js';
+import { saveFile, dataToBlob, showImage, explain, inApp } from './save.js';
 import { $, $$, esc, ask, friendly } from './ui.js';
 import { renderUpload } from './upload.js';
 import { renderAdmin } from './admin.js';
@@ -126,11 +127,24 @@ $('#search').onsubmit = ev => {
   $('#actions').hidden = !current;
   $('#slip').innerHTML = current ? payslipHTML(current, design, images.logo) : '';
 };
-$('#printBtn').onclick = () => window.print();
-$('#pdfBtn').onclick = () => {
-  try { downloadPDF(current, design, images.logo); }
-  catch { window.print(); }
+const logoImg = () => { const i = $('#slip .payslip header img'); return i?.complete && i.naturalWidth ? i : null; };
+const fileName = ext => `Payslip_${current.empId}_${current.payDate}.${ext}`;
+const picture = () => payslipCanvas(current, design, logoImg()).toDataURL('image/png');
+const failed = e => ask(`<p>Could not save the payslip: ${esc(e.message)}</p>`, 'OK', false);
+
+$('#imgBtn').onclick = () => {
+  try {
+    const url = picture();
+    if (inApp) showImage(url); else saveFile(dataToBlob(url), fileName('png'));
+  } catch (e) { failed(e); }
 };
+$('#pdfBtn').onclick = () => {
+  try {
+    if (inApp) return explain('Saving a PDF');
+    saveFile(makePDF(current, design, images.logo), fileName('pdf'));
+  } catch (e) { failed(e); }
+};
+$('#printBtn').onclick = () => { if (inApp) explain('Printing'); else window.print(); };
 
 $('#pwBtn').onclick = async () => {
   if (!await ask('<h2>Change password</h2><label>New password (8 or more characters)<input id="newPw" type="password" autocomplete="new-password"></label><label>Type it again<input id="newPw2" type="password" autocomplete="new-password"></label>', 'Change')) return;
