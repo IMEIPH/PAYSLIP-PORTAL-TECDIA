@@ -4,6 +4,15 @@ export const EARNINGS = [
   ['regOt', 'Regular OT', 'Regular OT Hours', 'Regular OT Amount'],
   ['np', 'Night Premium', 'Night Premium Hours', 'Night Premium Amount'],
   ['npOt', 'Night Premium OT', 'Night Premium OT Hours', 'Night Premium OT Amount'],
+  ['rhp', 'Regular Holiday Pay', 'Regular Holiday Pay Hours', 'Regular Holiday Pay Amount'],
+  ['rh', 'Regular Holiday', 'Regular Holiday Hours', 'Regular Holiday Amount'],
+  ['rhOt', 'Regular Holiday Duty OT', 'Regular Holiday Duty OT Hours', 'Regular Holiday Duty OT Amount'],
+  ['rhNp', 'Regular Holiday Duty Night Premium', 'Regular Holiday Duty Night Premium Hours', 'Regular Holiday Duty Night Premium Amount'],
+  ['rhNpOt', 'Regular Holiday Duty Night Premium OT', 'Regular Holiday Duty Night Premium OT Hours', 'Regular Holiday Duty Night Premium OT Amount'],
+  ['sh', 'Special Holiday', 'Special Holiday Hours', 'Special Holiday Amount'],
+  ['shOt', 'Special Holiday OT', 'Special Holiday OT Hours', 'Special Holiday OT Amount'],
+  ['shNp', 'Special Holiday Night Premium', 'Special Holiday Night Premium Hours', 'Special Holiday Night Premium Amount'],
+  ['shNpOt', 'Special Holiday Night Premium OT', 'Special Holiday Night Premium OT Hours', 'Special Holiday Night Premium OT Amount'],
   ['rd', 'Rest Day', 'Rest Day Hours', 'Rest Day Amount'],
   ['rdOt', 'Rest Day OT', 'Rest Day OT Hours', 'Rest Day OT Amount'],
   ['rdNp', 'Rest Day Night Premium', 'Rest Day Night Premium Hours', 'Rest Day Night Premium Amount'],
@@ -48,6 +57,12 @@ const UNIT_A = /^(AMT\.?|AMOUNT|PESOS?|PAY)$/;
 function earningGroup(t) {
   const rest = /REST ?DAY|\bRD(?=\b|OT|NP)/.test(t), np = /\bNP|NIGHT|\bND\b/.test(t), ot = /OT\b|OVERTIME/.test(t);
   if (/LEAVE|\bLWP\b/.test(t)) return 'leave';
+  if (/HOLIDAY/.test(t)) {
+    if (rest) return null; // rest day + holiday is a separate column group
+    if (/NO ?DUTY/.test(t)) return 'rhp';
+    const k = /SPECIAL/.test(t) ? 'sh' : 'rh';
+    return np ? (ot ? k + 'NpOt' : k + 'Np') : (ot ? k + 'Ot' : k);
+  }
   if (rest) return np ? (ot ? 'rdNpOt' : 'rdNp') : (ot ? 'rdOt' : 'rd');
   if (np) return ot ? 'npOt' : 'np';
   if (/\bREG/.test(t)) return ot ? 'regOt' : 'reg';
@@ -121,7 +136,8 @@ export function autoMap(cols) {
   });
   for (const [g, list] of Object.entries(groups)) {
     const rest = [];
-    for (const { i, last } of list) {
+    for (const { i, last: text } of list) {
+      const last = text.replace(/\(.*?\)/g, '').trim(); // "(BEYOND 8 HRS)" is not a unit label
       if (UNIT_H.test(last) || /(HRS?|HOURS|IN DAYS)\b/.test(last) && !/AMT|AMOUNT/.test(last)) set(g + '_h', i);
       else if (UNIT_A.test(last) || /AMT|AMOUNT/.test(last)) set(g + '_a', i);
       else rest.push(i);
@@ -132,7 +148,7 @@ export function autoMap(cols) {
 }
 
 // The mapping used until someone presses "Save mapping".
-const DEFAULT_COLS = 'empId:F name:G payDate:A reg_h:AQ reg_a:AS regOt_h:AV regOt_a:AW np_h:AZ np_a:BA npOt_h:BB npOt_a:BC rd_h:BV rd_a:BW rdOt_h:BX rdOt_a:BY rdNp_h:BZ rdNp_a:CA rdNpOt_h:CB rdNpOt_a:CC leave_h:CT leave_a:CU gross:CX welfare:DB hip:DC card:DD misc:DF loan1:DJ loan2:DK loan3:DP sssLoan:DS sss:DL phic:DM hdmf:DN adj:DQ adj2:DR net:DT gai:DE annualMed:DG medical:DH card2:DI';
+const DEFAULT_COLS = 'empId:F name:G payDate:A reg_h:AQ reg_a:AS regOt_h:AV regOt_a:AW np_h:AZ np_a:BA npOt_h:BB npOt_a:BC rhp_h:BD rhp_a:BE rh_h:BF rh_a:BG rhOt_h:BH rhOt_a:BI rhNp_h:BJ rhNp_a:BK rhNpOt_h:BL rhNpOt_a:BM sh_h:BN sh_a:BO shOt_h:BP shOt_a:BQ shNp_h:BR shNp_a:BS shNpOt_h:BT shNpOt_a:BU rd_h:BV rd_a:BW rdOt_h:BX rdOt_a:BY rdNp_h:BZ rdNp_a:CA rdNpOt_h:CB rdNpOt_a:CC leave_h:CT leave_a:CU gross:CX welfare:DB hip:DC card:DD misc:DF loan1:DJ loan2:DK loan3:DP sssLoan:DS sss:DL phic:DM hdmf:DN adj:DQ adj2:DR net:DT gai:DE annualMed:DG medical:DH card2:DI';
 const colIndex = s => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 // Header text without dates, so "ADJ. 06/30/2026" still matches next payroll.
 const headKey = parts => (parts || []).join(' | ')
@@ -142,11 +158,10 @@ export const toSaved = (map, cols) => Object.fromEntries(FIELDS.map(([k]) =>
   [k, map[k] === undefined ? { col: -1, head: '' } : { col: map[k], head: headKey(cols[map[k]]) }]));
 
 export function startMap(cols, saved) {
-  const auto = autoMap(cols);
-  if (!saved) {
+  let auto = autoMap(cols);
     const def = Object.fromEntries(DEFAULT_COLS.split(' ').map(x => x.split(':')).map(([k, c]) => [k, colIndex(c)]));
-    return /NET ?PAY/.test((cols[def.net] || []).join(' ')) ? def : auto;
-  }
+  if (/NET ?PAY/.test((cols[def.net] || []).join(' '))) auto = def; // also fills fields added after a save
+  if (!saved) return auto;
   const map = {};
   for (const [k] of FIELDS) {
     const s = saved[k];

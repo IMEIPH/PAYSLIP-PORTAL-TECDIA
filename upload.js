@@ -25,12 +25,13 @@ async function readFile(file) {
   const names = XLSX.read(buf, { bookSheets: true }).SheetNames;
   const name = names.find(n => n.trim().toUpperCase() === 'PAYROLL');
   if (!name) throw new Error(`No tab named PAYROLL. Tabs found: ${names.join(', ')}`);
-  const ws = XLSX.read(buf, { sheets: name }).Sheets[name];
+  // cellStyles tells us which columns are hidden; hidden cells are read like any other
+  const ws = XLSX.read(buf, { sheets: name, cellStyles: true }).Sheets[name];
   const range = XLSX.utils.decode_range(ws['!ref']); range.s = { r: 0, c: 0 };
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, range, blankrows: true });
   const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', range, blankrows: true });
   const info = analyze(rows, ws['!merges']);
-  sheet = { rows, text, ...info, company: String(text[0]?.[0] ?? '').trim() }; // cell A1
+  sheet = { rows, text, ...info, hidden: ws['!cols'] || [], company: String(text[0]?.[0] ?? '').trim() }; // cell A1
   const saved = (await getDoc(doc(db, 'config', 'mapping'))).data();
   map = startMap(info.cols, saved?.fields);
   open = { map: true, slip: true }; note = '';
@@ -41,7 +42,7 @@ async function readFile(file) {
 const extras = () => ({ company: sheet.company });
 
 function review(found) {
-  const label = i => `${colLetter(i)}: ${sheet.cols[i].join(' › ') || '(blank)'}`;
+  const label = i => `${colLetter(i)}: ${sheet.cols[i].join(' › ') || '(blank)'}${sheet.hidden[i]?.hidden ? ' (hidden in Excel)' : ''}`;
   const missing = FIELDS.filter(([k]) => k !== 'payDate' && map[k] === undefined).map(f => f[1]);
   const rec = map.empId !== undefined && map.name !== undefined ? extract(sheet.rows, sheet.text, sheet.start, map) : { records: [], noId: [], off: [], dates: [] };
   const date = rec.dates.length === 1 ? rec.dates[0] : found.date;

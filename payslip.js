@@ -33,9 +33,9 @@ export function downloadPDF(p, design = {}, logo = '') {
   font(10);
   for (const [k, val] of [['Name', p.name], ['Employee ID', p.empId], ['Payroll date', niceDate(p.payDate)]]) { text(k, L, y); font(10, true); text(val, L + 30, y); font(10); y += 5.5; }
   const line = (a, b, c, bold, shade) => {
-    if (shade) { d.setFillColor(235, 238, 243); d.rect(L, y - 4, R - L, 5.6, 'F'); }
-    font(9.5, bold); text(a, L + 2, y); if (b !== '') text(b, 145, y, { align: 'right' }); text(c, R - 2, y, { align: 'right' });
-    d.setDrawColor(220); d.line(L, y + 1.6, R, y + 1.6); y += 5.6;
+    if (shade) { d.setFillColor(235, 238, 243); d.rect(L, y - 3.4, R - L, 4.7, 'F'); }
+    font(9, bold); text(a, L + 2, y); if (b !== '') text(b, 145, y, { align: 'right' }); text(c, R - 2, y, { align: 'right' });
+    d.setDrawColor(220); d.line(L, y + 1.3, R, y + 1.3); y += 4.7;
   };
   y += 4; line('Earnings', 'Hours / Days', 'Amount', true, true);
   for (const [k, label] of EARNINGS) line(label + (k === 'leave' ? ' (days)' : ''), money(p.values[k + '_h']), money(p.values[k + '_a']));
