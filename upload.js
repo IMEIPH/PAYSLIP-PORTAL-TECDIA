@@ -85,17 +85,34 @@ function review(found) {
   $('#go', root).onclick = async () => {
     const btn = $('#go', root); btn.disabled = true;
     try { await upload(rec.records.map(r => ({ ...r, ...extras() })), $('#pDate', root).value); }
-    catch (e) { say(friendly(e) + ' The upload may be incomplete. Upload the same file again.'); }
+    catch (e) { say(friendly(e)); await ask(`<h2>❌ Upload failed</h2><p>${esc(friendly(e))}</p>`, 'OK', false); }
     btn.disabled = false;
   };
 }
 
-async function inBatches(items, fn) {
-  for (let i = 0; i < items.length; i += 400) {
-    const b = writeBatch(db);
-    items.slice(i, i + 400).forEach(x => fn(b, x));
+async function inBatches(items, fn, step = () => {}) {
+  for (let i = 0; i < items.length; i += 50) { // small batches so the bar moves smoothly
+    const b = writeBatch(db), part = items.slice(i, i + 50);
+    part.forEach(x => fn(b, x));
     await b.commit();
+    step(part.length);
   }
+}
+// Pop-up with a loading bar; it cannot be closed while uploading.
+function progressBox(total) {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<h2>Uploading…</h2><progress max="${total}" value="0" style="width:100%;height:1.2rem;accent-color:var(--primary)"></progress><p></p><p>Please keep this page open.</p>`;
+  d.oncancel = e => e.preventDefault();
+  document.body.append(d);
+  d.showModal();
+  let done = 0;
+  const step = n => {
+    done += n;
+    d.querySelector('progress').value = done;
+    d.querySelector('p').textContent = `${Math.round(done / total * 100)}%`;
+  };
+  step(0);
+  return { step, close: () => { d.close(); d.remove(); } };
 }
 const slipRef = (id, date) => doc(db, 'payslips', `${id}__${date}`);
 
@@ -109,17 +126,31 @@ async function upload(records, date) {
     if (!ok) return say('Upload cancelled. Nothing was changed.', true);
   } else if (!await ask(`<h2>Upload payroll?</h2><p><b>${records.length}</b> payslips dated <b>${niceDate(date)}</b>.</p>`, 'Upload')) return;
 
-  say('Uploading… keep this page open.', true);
+  say('');
   const ids = records.map(r => r.empId), before = old?.empIds || [];
+  const removed = before.filter(id => !ids.includes(id));
   const meta = { by: me.by, count: records.length, revision: (old?.revision || 0) + 1, uploadedAt: serverTimestamp() };
-  await setDoc(ref, { ...meta, empIds: [...new Set([...before, ...ids])], status: 'uploading' });
-  await inBatches(records, (b, r) => b.set(slipRef(r.empId, date), { ...r, payDate: date, revision: meta.revision }));
-  await inBatches(before.filter(id => !ids.includes(id)), (b, id) => b.delete(slipRef(id, date)));
-  await setDoc(ref, { ...meta, empIds: ids, status: 'ready' });
+  const box = progressBox(records.length + removed.length + 2); // +2 for the start and finish records
+  try {
+    await setDoc(ref, { ...meta, empIds: [...new Set([...before, ...ids])], status: 'uploading' });
+    box.step(1);
+    await inBatches(records, (b, r) => b.set(slipRef(r.empId, date), { ...r, payDate: date, revision: meta.revision }), box.step);
+    await inBatches(removed, (b, id) => b.delete(slipRef(id, date)), box.step);
+    await setDoc(ref, { ...meta, empIds: ids, status: 'ready' });
+    box.step(1);
+  } catch (e) {
+    box.close();
+    const why = friendly(e) + ' The upload may be incomplete. Upload the same file again.';
+    say(why);
+    await ask(`<h2>❌ Upload failed</h2><p>${esc(why)}</p>`, 'OK', false);
+    return;
+  }
+  box.close();
   $('#review', root).innerHTML = '';
   $('#file', root).value = '';
   say(`Done. ${records.length} payslips uploaded for ${niceDate(date)}.`, true);
-  await history();
+  history().catch(e => console.warn(e));
+  await ask(`<h2>✅ Upload complete</h2><p><b>${records.length}</b> payslips dated <b>${niceDate(date)}</b> were uploaded successfully.</p>`, 'OK', false);
 }
 
 async function history() {
