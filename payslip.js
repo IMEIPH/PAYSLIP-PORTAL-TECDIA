@@ -14,7 +14,7 @@ export function payslipHTML(p, design = {}, logo = '') {
   <table><thead><tr><th colspan="2">Deductions</th><th>Amount</th></tr></thead><tbody>
   ${DEDUCTIONS.map(([k, label]) => `<tr><td colspan="2">${label}</td><td>${money(v[k])}</td></tr>`).join('')}
   <tr class="total"><td colspan="2">Total Deduction</td><td>${money(v.totalDed)}</td></tr>
-  ${ADJUSTMENTS.map(([k, label]) => `<tr><td colspan="2">${esc(p[k + 'Label'] || label)}</td><td>${money(v[k])}</td></tr>`).join('')}</tbody></table>
+  ${ADJUSTMENTS.map(([k, label]) => `<tr><td colspan="2">${label}</td><td>${money(v[k])}</td></tr>`).join('')}</tbody></table>
   <div class="net"><span>NET PAY</span><strong>${money(v.net)}</strong></div>
   ${design.payslipNote ? `<p class="note">${esc(design.payslipNote)}</p>` : ''}
 </article>`;
@@ -43,7 +43,7 @@ export function downloadPDF(p, design = {}, logo = '') {
   y += 4; line('Deductions', '', 'Amount', true, true);
   for (const [k, label] of DEDUCTIONS) line(label, '', money(p.values[k]));
   line('Total Deduction', '', money(p.values.totalDed), true);
-  for (const [k, label] of ADJUSTMENTS) line(p[k + 'Label'] || label, '', money(p.values[k]));
+  for (const [k, label] of ADJUSTMENTS) line(label, '', money(p.values[k]));
   y += 5; d.setFillColor(30, 41, 59); d.rect(L, y - 5, R - L, 10, 'F'); d.setTextColor(255);
   font(12, true); text('NET PAY', L + 3, y + 1.5); text('PHP ' + money(p.values.net), R - 3, y + 1.5, { align: 'right' }); d.setTextColor(0);
   if (design.payslipNote) { font(8.5); text(d.splitTextToSize(design.payslipNote, R - L), L, y + 12); }
