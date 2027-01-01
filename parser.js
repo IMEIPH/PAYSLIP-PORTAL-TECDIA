@@ -14,22 +14,26 @@ export const DEDUCTIONS = [
   ['welfare', 'Welfare', /WELFARE/],
   ['hip', 'Health Insurance Premium', /HEALTH.*(INS|PREM)/],
   ['card', 'Insurance Card', /INS(URANCE|\.)? ?CARD/],
+  ['gai', 'Group Accident Insurance', /ACCIDENT/],
   ['misc', 'Misc.', /^MISC/],
+  ['annualMed', 'Annual Medical', /ANNUAL ?MED/],
+  ['medical', 'Medical', /^MEDICAL/],
+  ['card2', 'Insurance Card 2', /INS(URANCE|\.)? ?CARD ?2/],
   ['loan1', 'Salary Loan 1', /(SALARY|SAL) ?LOAN ?#? ?1/],
   ['loan2', 'Salary Loan 2', /(SALARY|SAL) ?LOAN ?#? ?2/],
   ['loan3', 'Salary Loan 3', /(SALARY|SAL) ?LOAN ?#? ?3/],
   ['sssLoan', 'SSS Loan Deduction', /SSS.*LOAN/],
   ['sss', 'SSS W/Held', /^SSS(?!.*LOAN)/],
   ['phic', 'PHIC W/Held', /PHIC|PHIL ?HEALTH/],
-  ['hdmf', 'HDMF W/Held', /HDMF|PAG.?IBIG/],
-  ['adj', 'Adjustment', /^ADJ/]
+  ['hdmf', 'HDMF W/Held', /HDMF|PAG.?IBIG/]
 ];
+export const ADJUSTMENTS = [['adj', 'Adjustment 1'], ['adj2', 'Adjustment 2']];
 export const FIELDS = [
   ['empId', 'Employee ID'], ['name', 'Name'], ['payDate', 'Payroll Date (if it is a column)'],
   ...EARNINGS.flatMap(([k, , h, a]) => [[k + '_h', h], [k + '_a', a]]),
   ['gross', 'Gross Pay'],
   ...DEDUCTIONS.map(([k, l]) => [k, l]),
-  ['totalDed', 'Total Deduction'], ['net', 'Net Pay']
+  ...ADJUSTMENTS, ['net', 'Net Pay (only used to check)']
 ];
 
 export const norm = v => String(v ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -103,7 +107,9 @@ export function autoMap(cols) {
     if (has(/PAY(ROLL)? ?DATE|DATE OF PAY|^DATE$/)) return set('payDate', i);
     if (/NET ?(PAY|SALARY)/.test(full)) return set('net', i);
     if (/GROSS/.test(full)) return set('gross', i);
-    if (/TOTAL.*DED/.test(full) || /^DED.*TOTAL/.test(full)) return set('totalDed', i);
+    if (/TOTAL.*DED/.test(full) || /^DED.*TOTAL/.test(full)) return; // calculated, not read
+    if (has(/^ADJ/)) return set(map.adj === undefined ? 'adj' : 'adj2', i);
+    if (has(/INS(URANCE|\.)? ?CARD/)) return set(map.card === undefined ? 'card' : 'card2', i);
     for (const [k, , re] of DEDUCTIONS) if (re.test(last) || parts.some(p => re.test(p))) return set(k, i);
     let g = earningGroup(full);
     const isUnit = UNIT_H.test(last) || UNIT_A.test(last);
@@ -121,6 +127,36 @@ export function autoMap(cols) {
       else rest.push(i);
     }
     for (const i of rest) set(map[g + '_h'] === undefined ? g + '_h' : g + '_a', i);
+  }
+  return map;
+}
+
+// The mapping used until someone presses "Save mapping".
+const DEFAULT_COLS = 'empId:F name:G payDate:A reg_h:AQ reg_a:AS regOt_h:AV regOt_a:AW np_h:AZ np_a:BA npOt_h:BB npOt_a:BC rd_h:BV rd_a:BW rdOt_h:BX rdOt_a:BY rdNp_h:BZ rdNp_a:CA rdNpOt_h:CB rdNpOt_a:CC leave_h:CT leave_a:CU gross:CX welfare:DB hip:DC card:DD misc:DF loan1:DJ loan2:DK loan3:DP sssLoan:DS sss:DL phic:DM hdmf:DN adj:DQ adj2:DR net:DT gai:DE annualMed:DG medical:DH card2:DI';
+const colIndex = s => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+// Header text without dates, so "ADJ. 06/30/2026" still matches next payroll.
+const headKey = parts => (parts || []).join(' | ')
+  .replace(/\d\d?\/\d\d?\/\d{2,4}|\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.? \d[\d, \-]*/g, '#');
+
+export const toSaved = (map, cols) => Object.fromEntries(FIELDS.map(([k]) =>
+  [k, map[k] === undefined ? { col: -1, head: '' } : { col: map[k], head: headKey(cols[map[k]]) }]));
+
+export function startMap(cols, saved) {
+  const auto = autoMap(cols);
+  if (!saved) {
+    const def = Object.fromEntries(DEFAULT_COLS.split(' ').map(x => x.split(':')).map(([k, c]) => [k, colIndex(c)]));
+    return /NET ?PAY/.test((cols[def.net] || []).join(' ')) ? def : auto;
+  }
+  const map = {};
+  for (const [k] of FIELDS) {
+    const s = saved[k];
+    if (!s) { if (auto[k] !== undefined) map[k] = auto[k]; continue; }
+    if (s.col < 0) continue;
+    // same heading, nearest to where it was (handles inserted columns)
+    const hits = cols.map((p, i) => i).filter(i => headKey(cols[i]) === s.head)
+      .sort((a, b) => Math.abs(a - s.col) - Math.abs(b - s.col));
+    if (hits.length) map[k] = hits[0];
+    else if (auto[k] !== undefined) map[k] = auto[k];
   }
   return map;
 }
@@ -166,7 +202,7 @@ const num = v => {
 
 // rows = raw values, textRows = displayed text (keeps leading zeros in IDs)
 export function extract(rows, textRows, start, map) {
-  const records = [], noId = [], dates = new Set();
+  const records = [], noId = [], off = [], dates = new Set();
   for (let r = start; r < rows.length; r++) {
     const row = rows[r] || [];
     const name = String(row[map.name] ?? '').trim();
@@ -177,7 +213,20 @@ export function extract(rows, textRows, start, map) {
     const values = {};
     for (const [k] of FIELDS.slice(3)) values[k] = map[k] === undefined ? 0 : num(row[map[k]]);
     if (map.payDate !== undefined) { const d = toISO(row[map.payDate]); if (d) dates.add(d); }
+    // These two are typed as negative numbers in the sheet; show them as normal deductions.
+    for (const k of ['loan3', 'sssLoan']) values[k] = 0 - values[k];
+    values.totalDed = Math.round(DEDUCTIONS.reduce((s, [k]) => s + values[k], 0) * 100) / 100;
+    // Like the Excel formula, add the unrounded figures and round only the result.
+    const raw = k => typeof row[map[k]] === 'number' ? row[map[k]] : values[k];
+    const loan = k => k === 'loan3' || k === 'sssLoan';
+    const ded = DEDUCTIONS.reduce((s, [k]) => loan(k) ? s : s + raw(k), 0);
+    // same order as the Excel formula; raw loan3 and sssLoan are already negative
+    const exact = raw('gross') - ded + (map.loan3 === undefined ? 0 : row[map.loan3] || 0) + raw('adj') + raw('adj2') + (map.sssLoan === undefined ? 0 : row[map.sssLoan] || 0);
+    // Excel works to 15 significant digits before rounding half cents up.
+    const net = Math.sign(exact) * Math.round(+(Math.abs(exact) * 100).toPrecision(15)) / 100;
+    if (map.net !== undefined && Math.abs(net - values.net) > 0.05) off.push(name);
+    values.net = net;
     records.push({ empId, name, values });
   }
-  return { records, noId, dates: [...dates] };
+  return { records, noId, off, dates: [...dates] };
 }

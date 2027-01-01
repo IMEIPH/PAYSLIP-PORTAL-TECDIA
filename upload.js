@@ -1,10 +1,11 @@
 import { db, doc, getDoc, getDocs, setDoc, deleteDoc, collection, writeBatch, serverTimestamp } from './firebase.js';
-import { FIELDS, analyze, autoMap, extract, findDate, colLetter } from './parser.js';
+import { FIELDS, ADJUSTMENTS, analyze, startMap, toSaved, extract, findDate, colLetter } from './parser.js';
 import { payslipHTML, niceDate, money } from './payslip.js';
 import { $, $$, esc, ask, friendly } from './ui.js';
 import { design, images } from './design.js';
 
 let me, root, sheet, map;
+let open = { map: true, slip: true }, note = '';
 
 export async function renderUpload(el, user) {
   me = user; root = el;
@@ -29,19 +30,21 @@ async function readFile(file) {
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, range, blankrows: true });
   const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', range, blankrows: true });
   const info = analyze(rows, ws['!merges']);
-  sheet = { rows, text, ...info };
-  map = autoMap(info.cols);
+  sheet = { rows, text, ...info, company: String(text[0]?.[0] ?? '').trim() }; // cell A1
   const saved = (await getDoc(doc(db, 'config', 'mapping'))).data();
-  if (saved && saved.signature === signature()) map = saved.map;
+  map = startMap(info.cols, saved?.fields);
+  open = { map: true, slip: true }; note = '';
   say('');
   review(findDate(rows, info.h));
 }
-const signature = () => JSON.stringify(sheet.cols);
+// Company name and adjustment headings are kept on each payslip.
+const extras = () => ({ company: sheet.company, ...Object.fromEntries(ADJUSTMENTS.map(([k]) =>
+  [k + 'Label', (sheet.cols[map[k]]?.at(-1) || '').replace(/^ADJ(USTMENT)?\b\.?/, 'Adjustment')])) });
 
 function review(found) {
   const label = i => `${colLetter(i)}: ${sheet.cols[i].join(' › ') || '(blank)'}`;
   const missing = FIELDS.filter(([k]) => k !== 'payDate' && map[k] === undefined).map(f => f[1]);
-  const rec = map.empId !== undefined && map.name !== undefined ? extract(sheet.rows, sheet.text, sheet.start, map) : { records: [], noId: [], dates: [] };
+  const rec = map.empId !== undefined && map.name !== undefined ? extract(sheet.rows, sheet.text, sheet.start, map) : { records: [], noId: [], off: [], dates: [] };
   const date = rec.dates.length === 1 ? rec.dates[0] : found.date;
   const dup = [...new Set(rec.records.map(r => r.empId).filter((id, i, a) => a.indexOf(id) !== i))];
   const problems = [];
@@ -58,20 +61,31 @@ function review(found) {
     ${found.label ? `<small>Found in the sheet: ${esc(found.label)}</small>` : ''}
     ${problems.map(p => `<p class="msg">⛔ ${esc(p)}</p>`).join('')}
     ${missing.length ? `<p class="msg">⚠️ No column matched for: ${esc(missing.join(', '))}. These will show 0.00.</p>` : ''}
+    ${rec.off.length ? `<p class="msg">⚠️ The calculated Net Pay differs from the Excel for ${rec.off.length} employees: ${esc(rec.off.slice(0, 10).join(', '))}</p>` : ''}
     ${rec.noId.length ? `<p class="msg">⚠️ Skipped (no ID): ${esc(rec.noId.slice(0, 20).join(', '))}</p>` : ''}
-    <details ${problems.length || missing.length ? 'open' : ''}><summary>Column matching (check this on the first upload)</summary><div class="grid">
+    <details data-sec="map" ${open.map ? 'open' : ''}><summary>Column matching (check this on the first upload)</summary><div class="grid">
     ${FIELDS.map(([k, l]) => `<label>${l}<select data-field="${k}"><option value="">— none —</option>${sheet.cols.map((_, i) => `<option value="${i}" ${map[k] === i ? 'selected' : ''}>${esc(label(i))}</option>`).join('')}</select></label>`).join('')}
-    </div></details>
-    ${rec.records[0] ? `<details><summary>Preview first payslip</summary>${payslipHTML({ ...rec.records[0], payDate: date || '2000-01-01' }, design, images.logo)}</details>` : ''}
+    </div><div class="actions"><button type="button" id="saveMap" class="ghost">Save mapping</button></div><p id="mapMsg" class="msg ok">${note}</p></details>
+    ${rec.records[0] ? `<details data-sec="slip" ${open.slip ? 'open' : ''}><summary>Preview first payslip</summary>${payslipHTML({ ...rec.records[0], ...extras(), payDate: date || '2000-01-01' }, design, images.logo)}</details>` : ''}
     <div class="actions"><button id="go" ${problems.length ? 'disabled' : ''}>Upload ${rec.records.length} payslips</button></div></div>`;
 
+  $$('[data-sec]', root).forEach(d => d.ontoggle = () => { if (d.isConnected) open[d.dataset.sec] = d.open; });
+  $('#saveMap', root).onclick = async () => {
+    const m = $('#mapMsg', root);
+    try {
+      await setDoc(doc(db, 'config', 'mapping'), { fields: toSaved(map, sheet.cols) });
+      note = 'Mapping saved. It will be used for the next uploads.';
+      m.classList.add('ok'); m.textContent = note;
+    } catch (e) { m.classList.remove('ok'); m.textContent = friendly(e); }
+  };
   $$('[data-field]', root).forEach(s => s.onchange = () => {
     if (s.value === '') delete map[s.dataset.field]; else map[s.dataset.field] = +s.value;
+    note = 'Not saved yet. Press Save mapping to keep this change.';
     review({ ...found, date: $('#pDate', root).value || found.date });
   });
   $('#go', root).onclick = async () => {
     const btn = $('#go', root); btn.disabled = true;
-    try { await upload(rec.records, $('#pDate', root).value); }
+    try { await upload(rec.records.map(r => ({ ...r, ...extras() })), $('#pDate', root).value); }
     catch (e) { say(friendly(e) + ' The upload may be incomplete. Upload the same file again.'); }
     btn.disabled = false;
   };
@@ -103,7 +117,6 @@ async function upload(records, date) {
   await inBatches(records, (b, r) => b.set(slipRef(r.empId, date), { ...r, payDate: date, revision: meta.revision }));
   await inBatches(before.filter(id => !ids.includes(id)), (b, id) => b.delete(slipRef(id, date)));
   await setDoc(ref, { ...meta, empIds: ids, status: 'ready' });
-  await setDoc(doc(db, 'config', 'mapping'), { signature: signature(), map });
   $('#review', root).innerHTML = '';
   $('#file', root).value = '';
   say(`Done. ${records.length} payslips uploaded for ${niceDate(date)}.`, true);

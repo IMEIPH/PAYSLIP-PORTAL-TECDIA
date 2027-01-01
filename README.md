@@ -33,7 +33,7 @@ Employees see their latest payslip and the 4 before it. Older ones stay stored.
 1. Open your link → **Admin sign in (Google)**.
 2. **Backend**: sync the masterlist, set your design, **Save design**.
 3. **Download codes (CSV)** and give each employee *only their own* code.
-4. **Upload Payroll**: choose the Excel file. Check **Column matching** and **Preview first payslip** against the spreadsheet. Your corrections are remembered.
+4. **Upload Payroll**: choose the Excel file. Check **Column matching** and **Preview first payslip** against the spreadsheet. Press **Save mapping** to keep your corrections.
 5. Employee: open link → **Register** (ID + code + new password) → **Sign in** → pick payroll date → Save as PDF or Print.
 6. To add an uploader: Backend → **Add an uploader by ID number**, type the ID. Within 24 hours they tap **Register** (code left empty) and choose a password, then use **Upload payroll** on the front page.
 
