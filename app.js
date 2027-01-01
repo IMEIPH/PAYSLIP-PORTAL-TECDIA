@@ -3,7 +3,7 @@ import { auth, db, onAuthStateChanged, signOut, signInWithEmailAndPassword, crea
   GoogleAuthProvider, signInWithPopup, updatePassword, doc, getDoc, getDocs, collection, query, where, orderBy, limit, writeBatch } from './firebase.js';
 import { empKey } from './parser.js';
 import { payslipHTML, makePDF, payslipCanvas, niceDate } from './payslip.js';
-import { saveFile, dataToBlob, showImage, explain, inApp } from './save.js';
+import { saveFile, dataToBlob, showImage, browserNotice, leaveInAppBrowser, openOutsideApp, inApp } from './save.js';
 import { $, $$, esc, ask, friendly } from './ui.js';
 import { renderUpload } from './upload.js';
 import { renderAdmin } from './admin.js';
@@ -12,6 +12,7 @@ import { loadDesign, design, images } from './design.js';
 const SHOWN = 5; // latest payslip + 4 previous
 let mode = 'login', busy = false, me = { id: '', owner: false, uploader: false }, slips = [], current = null;
 
+leaveInAppBrowser();
 await loadDesign().catch(e => console.warn(e));
 
 $$('[data-mode]').forEach(b => b.onclick = () => {
@@ -140,11 +141,11 @@ $('#imgBtn').onclick = () => {
 };
 $('#pdfBtn').onclick = () => {
   try {
-    if (inApp) return explain('Saving a PDF');
+    if (inApp) { browserNotice(); return openOutsideApp(); }
     saveFile(makePDF(current, design, images.logo), fileName('pdf'));
   } catch (e) { failed(e); }
 };
-$('#printBtn').onclick = () => { if (inApp) explain('Printing'); else window.print(); };
+$('#printBtn').onclick = () => { if (inApp) { browserNotice(); openOutsideApp(); } else window.print(); };
 
 $('#pwBtn').onclick = async () => {
   if (!await ask('<h2>Change password</h2><label>New password (8 or more characters)<input id="newPw" type="password" autocomplete="new-password"></label><label>Type it again<input id="newPw2" type="password" autocomplete="new-password"></label>', 'Change')) return;
