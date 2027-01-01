@@ -1,6 +1,6 @@
 import { OWNER_EMAILS } from './config.js';
 import { auth, db, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser,
-  GoogleAuthProvider, signInWithPopup, doc, getDoc, getDocs, collection, query, where, writeBatch } from './firebase.js';
+  GoogleAuthProvider, signInWithPopup, doc, getDoc, getDocs, collection, query, where, orderBy, limit, writeBatch } from './firebase.js';
 import { empKey } from './parser.js';
 import { payslipHTML, downloadPDF, niceDate } from './payslip.js';
 import { $, $$, esc, friendly } from './ui.js';
@@ -8,6 +8,7 @@ import { renderUpload } from './upload.js';
 import { renderAdmin } from './admin.js';
 import { loadDesign, design, images } from './design.js';
 
+const SHOWN = 5; // latest payslip + 4 previous
 let mode = 'login', busy = false, me = { id: '', owner: false, uploader: false }, slips = [], current = null;
 
 await loadDesign().catch(e => console.warn(e));
@@ -108,7 +109,7 @@ async function show(tab) {
 
 async function loadSlips() {
   $('#sId').value = me.id;
-  const snap = await getDocs(query(collection(db, 'payslips'), where('empId', '==', me.id)));
+  const snap = await getDocs(query(collection(db, 'payslips'), where('empId', '==', me.id), orderBy('payDate', 'desc'), limit(SHOWN)));
   slips = snap.docs.map(d => d.data()).sort((a, b) => b.payDate.localeCompare(a.payDate));
   $('#sDate').innerHTML = slips.map(s => `<option value="${esc(s.payDate)}">${niceDate(s.payDate)}</option>`).join('');
   $('#searchMsg').textContent = slips.length ? '' : 'No payslip has been uploaded for you yet.';

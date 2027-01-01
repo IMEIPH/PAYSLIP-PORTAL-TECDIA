@@ -20,6 +20,8 @@ export async function renderAdmin(el) {
     <p id="mMsg" class="msg"></p></div>
   <div class="card"><h2>Employees and uploaders</h2>
     <p>Tick <b>Uploader</b> to let that ID upload payroll. Give each person their registration code privately.</p>
+    <form id="addUp"><label>Add an uploader by ID number<input id="upId" required autocomplete="off"></label><button>Add uploader</button></form>
+    <p id="uMsg" class="msg"></p><div id="uploaders"></div>
     <input id="filter" placeholder="Search ID or name">
     <div class="actions"><button id="csv" class="ghost">Download codes (CSV)</button></div>
     <div class="scroll" id="people">Loading…</div></div>
@@ -35,6 +37,7 @@ export async function renderAdmin(el) {
 
   $('#sync', el).onclick = () => run('#mMsg', syncSheet);
   $('#mFile', el).onchange = e => e.target.files[0] && run('#mMsg', () => fromFile(e.target.files[0]));
+  $('#addUp', el).onsubmit = e => { e.preventDefault(); addUploader(); };
   $('#filter', el).oninput = drawPeople;
   $('#csv', el).onclick = csv;
   $$('[data-d]', el).forEach(i => i.oninput = () => { design[i.dataset.d] = ['range'].includes(i.type) ? +i.value : i.value; apply(); });
@@ -135,7 +138,7 @@ async function save(rows) {
     items.slice(i, i + 400).forEach(([k, v]) => b.set(doc(db, 'masterlist', k), v));
     await b.commit();
   }
-  const gone = people.filter(p => !list.has(p.key));
+  const gone = people.filter(p => !list.has(p.key) && !p.manual); // keep IDs the admin added by hand
   if (gone.length && await ask(`<p>${gone.length} employee(s) are no longer in the masterlist:</p><p>${esc(gone.map(p => p.key).slice(0, 30).join(', '))}</p><p>Remove their portal access?</p>`, 'Remove access')) {
     for (const p of gone) await remove(p);
   }
@@ -154,7 +157,38 @@ async function loadPeople() {
   const [m, c, u] = await Promise.all(['masterlist', 'claims', 'uploaders'].map(n => getDocs(collection(db, n))));
   const claims = new Map(c.docs.map(d => [d.id, d.data()])), up = new Set(u.docs.map(d => d.id));
   people = m.docs.map(d => ({ key: d.id, ...d.data(), uid: claims.get(d.id)?.uid, uploader: up.has(d.id) })).sort((a, b) => a.key.localeCompare(b.key));
+  drawUploaders();
   drawPeople();
+}
+
+async function addUploader() {
+  const key = empKey($('#upId', root).value);
+  if (!key) return;
+  const p = people.find(x => x.key === key);
+  // Only the admin reaches this screen, and only the admin may write the masterlist and uploaders (see firestore.rules).
+  if (!p && !await ask(`<p><b>${esc(key)}</b> is not in the masterlist.</p><p>As admin, add this ID and make it an uploader?</p>`, 'Add')) return;
+  run('#uMsg', async () => {
+    let code = p?.code;
+    if (!p) {
+      code = newCode();
+      await setDoc(doc(db, 'masterlist', key), { empId: key, name: '', code, manual: true });
+    }
+    await setDoc(doc(db, 'uploaders', key), { enabled: true });
+    $('#upId', root).value = '';
+    await loadPeople();
+    return `${key} is now an uploader.${p?.uid ? '' : ` Not registered yet. Registration code: ${code}.`}`;
+  });
+}
+
+function drawUploaders() {
+  const list = people.filter(p => p.uploader);
+  $('#uploaders', root).innerHTML = list.length ? `<p><b>Current uploaders:</b></p>${list.map(p =>
+    `<p>${esc(p.key)} ${esc(p.name)} ${p.uid ? '' : '(not registered yet)'} <button class="ghost small" data-unup="${esc(p.key)}">Remove</button></p>`).join('')}` : '<p>No uploaders yet.</p>';
+  $$('[data-unup]', root).forEach(b => b.onclick = () => run('#uMsg', async () => {
+    await deleteDoc(doc(db, 'uploaders', b.dataset.unup));
+    await loadPeople();
+    return `${b.dataset.unup} can no longer upload.`;
+  }));
 }
 
 function drawPeople() {
@@ -168,13 +202,14 @@ function drawPeople() {
     const ref = doc(db, 'uploaders', c.dataset.up);
     await (c.checked ? setDoc(ref, { enabled: true }) : deleteDoc(ref));
     people.find(p => p.key === c.dataset.up).uploader = c.checked;
+    drawUploaders();
     return `${c.dataset.up} ${c.checked ? 'can now' : 'can no longer'} upload.`;
   }));
   $$('[data-reset]', root).forEach(b => b.onclick = async () => {
     const p = people.find(x => x.key === b.dataset.reset);
     if (!await ask(`<p>Reset registration of <b>${esc(p.key)}</b>? Their password stops working and they get a new code.</p>`, 'Reset')) return;
     run('#mMsg', async () => {
-      await setDoc(doc(db, 'masterlist', p.key), { empId: p.key, name: p.name, code: newCode() });
+      await setDoc(doc(db, 'masterlist', p.key), { empId: p.key, name: p.name, code: newCode(), ...(p.manual && { manual: true }) });
       await deleteDoc(doc(db, 'registrations', p.uid));
       await deleteDoc(doc(db, 'claims', p.key));
       await loadPeople();

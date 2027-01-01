@@ -8,6 +8,9 @@
 5. `config.js` and `firestore.rules` already contain your Firebase values and Google email.
 
 The apiKey is meant to be public. Your data is protected by the rules in step 4.
+6. Firestore → **Indexes** tab → **Composite** → **Create index**: Collection ID `payslips`; field `empId` Ascending; field `payDate` Descending; Query scope **Collection** → **Create**. Wait until it says *Enabled*.
+
+Employees see their latest payslip and the 4 before it. Older ones stay stored.
 
 ## B. GitHub Pages
 1. GitHub → **New repository** (e.g. `payslip`) → **Public** (free Pages needs public).
