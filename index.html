@@ -13,7 +13,7 @@
 <header class="top">
   <img id="logo" alt="" hidden>
   <div><h1 id="siteTitle">Employee Payslip Portal</h1><p id="subtitle"></p></div>
-  <button id="signOut" class="ghost" hidden>Sign out</button>
+  <div class="topbtns"><button id="pwBtn" class="ghost" hidden>Change password</button><button id="signOut" class="ghost" hidden>Sign out</button></div>
 </header>
 <img id="headerImg" alt="" hidden>
 <nav id="tabs" hidden></nav>
@@ -24,10 +24,11 @@
     <div class="seg"><button data-mode="login" class="on">Sign in</button><button data-mode="register">Register</button></div>
     <form id="authForm">
       <label>ID number<input id="authId" required autocomplete="username"></label>
-      <label class="reg" hidden>Registration code <small>(given by your payroll office)</small><input id="authCode" autocomplete="off"></label>
+      <label class="reg" hidden>Registration code <small>(leave empty if the admin added you as an uploader)</small><input id="authCode" autocomplete="off"></label>
       <label>Password<input id="authPw" type="password" required autocomplete="current-password"></label>
       <label class="reg" hidden>Confirm password<input id="authPw2" type="password" autocomplete="new-password"></label>
       <button id="authBtn">Sign in</button>
+      <button id="uploadBtn" class="ghost" value="upload">Upload payroll</button>
     </form>
     <p id="authMsg" class="msg"></p>
     <button id="adminSignIn" class="link">Admin sign in (Google)</button>

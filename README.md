@@ -35,7 +35,7 @@ Employees see their latest payslip and the 4 before it. Older ones stay stored.
 3. **Download codes (CSV)** and give each employee *only their own* code.
 4. **Upload Payroll**: choose the Excel file. Check **Column matching** and **Preview first payslip** against the spreadsheet. Your corrections are remembered.
 5. Employee: open link → **Register** (ID + code + new password) → **Sign in** → pick payroll date → Save as PDF or Print.
-6. To let a colleague upload: they register first, then you tick **Uploader** beside their ID.
+6. To add an uploader: Backend → **Add an uploader by ID number**, type the ID. Within 24 hours they tap **Register** (code left empty) and choose a password, then use **Upload payroll** on the front page.
 
 ## Things to know
 - **Forgot password:** Backend → *Reset* beside their ID → give them the new code.

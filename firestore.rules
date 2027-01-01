@@ -24,10 +24,22 @@ service cloud.firestore {
 
     match /registrations/{uid} {
       allow get: if isOwner() || (request.auth != null && request.auth.uid == uid);
+
+      // Employees: ID in the masterlist plus the matching registration code.
+      function hasCode(d) {
+        return exists(docAt('masterlist', d.empId))
+          && get(docAt('masterlist', d.empId)).data.code == d.code;
+      }
+      // Uploaders added by the admin: no code, but only until the time the admin set.
+      function isOpenUploader(d) {
+        return d.code == ''
+          && exists(docAt('uploaders', d.empId))
+          && request.time.toMillis() < get(docAt('uploaders', d.empId)).data.openUntil;
+      }
+
       allow create: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['empId', 'code'])
-        && exists(docAt('masterlist', request.resource.data.empId))
-        && get(docAt('masterlist', request.resource.data.empId)).data.code == request.resource.data.code;
+        && (hasCode(request.resource.data) || isOpenUploader(request.resource.data));
       allow delete: if isOwner();
     }
 

@@ -1,9 +1,9 @@
 import { OWNER_EMAILS } from './config.js';
 import { auth, db, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser,
-  GoogleAuthProvider, signInWithPopup, doc, getDoc, getDocs, collection, query, where, orderBy, limit, writeBatch } from './firebase.js';
+  GoogleAuthProvider, signInWithPopup, updatePassword, doc, getDoc, getDocs, collection, query, where, orderBy, limit, writeBatch } from './firebase.js';
 import { empKey } from './parser.js';
 import { payslipHTML, downloadPDF, niceDate } from './payslip.js';
-import { $, $$, esc, friendly } from './ui.js';
+import { $, $$, esc, ask, friendly } from './ui.js';
 import { renderUpload } from './upload.js';
 import { renderAdmin } from './admin.js';
 import { loadDesign, design, images } from './design.js';
@@ -18,14 +18,16 @@ $$('[data-mode]').forEach(b => b.onclick = () => {
   $$('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
   $$('.reg').forEach(x => x.hidden = mode !== 'register');
   $('#authBtn').textContent = mode === 'login' ? 'Sign in' : 'Register';
+  $('#uploadBtn').hidden = mode !== 'login';
   $('#authMsg').textContent = '';
 });
 
 $('#authForm').onsubmit = async ev => {
   ev.preventDefault();
+  const wantUpload = mode === 'login' && ev.submitter?.value === 'upload';
   const id = empKey($('#authId').value), pw = $('#authPw').value, msg = $('#authMsg');
   msg.textContent = '';
-  $('#authBtn').disabled = busy = true;
+  $('#authBtn').disabled = $('#uploadBtn').disabled = busy = true;
   try {
     if (mode === 'register') await register(id, pw);
     else {
@@ -34,16 +36,15 @@ $('#authForm').onsubmit = async ev => {
       await signInWithEmailAndPassword(auth, claim.data().email, pw);
     }
     busy = false;
-    await enter(auth.currentUser);
+    await enter(auth.currentUser, wantUpload);
   } catch (e) { msg.textContent = friendly(e); }
-  $('#authBtn').disabled = busy = false;
+  $('#authBtn').disabled = $('#uploadBtn').disabled = busy = false;
 };
 
 async function register(id, pw) {
   const code = $('#authCode').value.trim().toUpperCase();
   if (pw !== $('#authPw2').value) throw new Error('Passwords do not match.');
   if (pw.length < 8) throw new Error('Password must be at least 8 characters.');
-  if (!code) throw new Error('Enter your registration code.');
   if ((await getDoc(doc(db, 'claims', id))).exists()) throw new Error('This ID is already registered. Use "Sign in", or ask the office to reset it.');
   const rand = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
   const { user } = await createUserWithEmailAndPassword(auth, `e.${rand}@payslip.example.com`, pw);
@@ -54,7 +55,7 @@ async function register(id, pw) {
     await batch.commit();
   } catch (e) {
     await deleteUser(user).catch(() => {});
-    if (e.code === 'permission-denied') throw new Error('ID or registration code is not in the masterlist.');
+    if (e.code === 'permission-denied') throw new Error(code ? 'ID or registration code is not in the masterlist.' : 'Enter your registration code. Uploaders without a code: ask the admin to add your ID again.');
     throw e;
   }
 }
@@ -67,10 +68,11 @@ $('#signOut').onclick = async () => { await signOut(auth); location.reload(); };
 
 onAuthStateChanged(auth, user => { if (!busy) enter(user); });
 
-async function enter(user) {
+async function enter(user, wantUpload) {
   $('#loading').hidden = true;
   $('#auth').hidden = !!user;
   $('#signOut').hidden = !user;
+  $('#pwBtn').hidden = true;
   $('#tabs').hidden = !user;
   $$('.view').forEach(v => v.hidden = true);
   if (!user) return;
@@ -82,14 +84,16 @@ async function enter(user) {
       if (!reg.exists()) throw new Error('This account has no payslip access. Register with your ID, or ask the office.');
       me.id = me.by = reg.data().empId;
       me.uploader = (await getDoc(doc(db, 'uploaders', me.id))).exists();
+      $('#pwBtn').hidden = false;
     }
+    if (wantUpload && !me.uploader && !me.owner) throw new Error('This ID is not authorized to upload payroll.');
     const tabs = [];
     if (me.id) tabs.push(['payslip', 'My Payslip']);
     if (me.owner || me.uploader) tabs.push(['upload', 'Upload Payroll']);
     if (me.owner) tabs.push(['admin', 'Backend']);
     $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('');
     $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab));
-    await show(tabs[0][0]);
+    await show(wantUpload ? 'upload' : tabs[0][0]);
   } catch (e) {
     await signOut(auth);
     $('#auth').hidden = false;
@@ -127,4 +131,17 @@ $('#printBtn').onclick = () => window.print();
 $('#pdfBtn').onclick = () => {
   try { downloadPDF(current, design, images.logo); }
   catch { window.print(); }
+};
+
+$('#pwBtn').onclick = async () => {
+  if (!await ask('<h2>Change password</h2><label>New password (8 or more characters)<input id="newPw" type="password" autocomplete="new-password"></label><label>Type it again<input id="newPw2" type="password" autocomplete="new-password"></label>', 'Change')) return;
+  const a = $('#newPw').value, b = $('#newPw2').value;
+  try {
+    if (a.length < 8) throw new Error('Password must be at least 8 characters.');
+    if (a !== b) throw new Error('Passwords do not match.');
+    await updatePassword(auth.currentUser, a);
+    await ask('<p>Password changed.</p>', 'OK', false);
+  } catch (e) {
+    await ask(`<p>${esc(e.code === 'auth/requires-recent-login' ? 'Please sign out, sign in again, then change your password.' : friendly(e))}</p>`, 'OK', false);
+  }
 };

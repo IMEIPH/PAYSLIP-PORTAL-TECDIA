@@ -9,7 +9,7 @@ body{margin:0;font-family:var(--font);color:var(--text);background:var(--bg);min
 h1,h2,h3{font-family:var(--headFont);margin:0 0 .4rem}
 h1{font-size:1.35rem}h3{margin-top:1rem}
 .top{display:flex;gap:1rem;align-items:center;padding:.9rem 1.2rem;background:rgba(var(--card),var(--cardA))}
-.top p{margin:0;font-size:.85rem}.top button{margin-left:auto}
+.top p{margin:0;font-size:.85rem}.topbtns{margin-left:auto;display:flex;gap:.5rem;flex-wrap:wrap;justify-content:flex-end}
 #logo{max-height:52px;max-width:140px}
 #headerImg{display:block;width:100%;max-height:240px;object-fit:cover}
 nav{display:flex;justify-content:center;gap:.4rem;padding:.7rem;flex-wrap:wrap}

@@ -20,6 +20,7 @@ export async function renderAdmin(el) {
     <p id="mMsg" class="msg"></p></div>
   <div class="card"><h2>Employees and uploaders</h2>
     <p>Tick <b>Uploader</b> to let that ID upload payroll. Give each person their registration code privately.</p>
+    <p>A new uploader has <b>24 hours</b> to open the site, tap <b>Register</b> and choose a password. No code is needed.</p>
     <form id="addUp"><label>Add an uploader by ID number<input id="upId" required autocomplete="off"></label><button>Add uploader</button></form>
     <p id="uMsg" class="msg"></p><div id="uploaders"></div>
     <input id="filter" placeholder="Search ID or name">
@@ -155,37 +156,39 @@ async function remove(p) {
 
 async function loadPeople() {
   const [m, c, u] = await Promise.all(['masterlist', 'claims', 'uploaders'].map(n => getDocs(collection(db, n))));
-  const claims = new Map(c.docs.map(d => [d.id, d.data()])), up = new Set(u.docs.map(d => d.id));
-  people = m.docs.map(d => ({ key: d.id, ...d.data(), uid: claims.get(d.id)?.uid, uploader: up.has(d.id) })).sort((a, b) => a.key.localeCompare(b.key));
+  const claims = new Map(c.docs.map(d => [d.id, d.data()])), up = new Map(u.docs.map(d => [d.id, d.data()]));
+  people = m.docs.map(d => ({ key: d.id, ...d.data(), uid: claims.get(d.id)?.uid, uploader: up.has(d.id), openUntil: up.get(d.id)?.openUntil || 0 })).sort((a, b) => a.key.localeCompare(b.key));
   drawUploaders();
   drawPeople();
 }
+
+// openUntil = how long this uploader may register without a code
+const openUploader = key => setDoc(doc(db, 'uploaders', key), { enabled: true, openUntil: Date.now() + 864e5 });
 
 async function addUploader() {
   const key = empKey($('#upId', root).value);
   if (!key) return;
   const p = people.find(x => x.key === key);
-  // Only the admin reaches this screen, and only the admin may write the masterlist and uploaders (see firestore.rules).
+  // Only the admin reaches this screen, and only the admin may write these records (see firestore.rules).
   if (!p && !await ask(`<p><b>${esc(key)}</b> is not in the masterlist.</p><p>As admin, add this ID and make it an uploader?</p>`, 'Add')) return;
   run('#uMsg', async () => {
-    let code = p?.code;
-    if (!p) {
-      code = newCode();
-      await setDoc(doc(db, 'masterlist', key), { empId: key, name: '', code, manual: true });
-    }
-    await setDoc(doc(db, 'uploaders', key), { enabled: true });
+    if (!p) await setDoc(doc(db, 'masterlist', key), { empId: key, name: '', code: newCode(), manual: true });
+    await openUploader(key);
     $('#upId', root).value = '';
     await loadPeople();
-    return `${key} is now an uploader.${p?.uid ? '' : ` Not registered yet. Registration code: ${code}.`}`;
+    return p?.uid ? `${key} is now an uploader. They keep their current password.` : `${key} is now an uploader. Ask them to register within 24 hours.`;
   });
 }
 
 function drawUploaders() {
   const list = people.filter(p => p.uploader);
   $('#uploaders', root).innerHTML = list.length ? `<p><b>Current uploaders:</b></p>${list.map(p =>
-    `<p>${esc(p.key)} ${esc(p.name)} ${p.uid ? '' : '(not registered yet)'} <button class="ghost small" data-unup="${esc(p.key)}">Remove</button></p>`).join('')}` : '<p>No uploaders yet.</p>';
+    `<p>${esc(p.key)} ${esc(p.name)} ${p.uid ? `(registered) <button class="ghost small" data-reset="${esc(p.key)}">Reset password</button>` : Date.now() < p.openUntil ? `(waiting to register, until ${new Date(p.openUntil).toLocaleString()})` : '(registration time ended: add the ID again)'} <button class="ghost small" data-unup="${esc(p.key)}">Remove</button></p>`).join('')}` : '<p>No uploaders yet.</p>';
+  bindReset($('#uploaders', root));
   $$('[data-unup]', root).forEach(b => b.onclick = () => run('#uMsg', async () => {
-    await deleteDoc(doc(db, 'uploaders', b.dataset.unup));
+    const p = people.find(x => x.key === b.dataset.unup);
+    if (p.manual) await remove(p); // added by hand, so remove their sign-in too
+    else await deleteDoc(doc(db, 'uploaders', p.key));
     await loadPeople();
     return `${b.dataset.unup} can no longer upload.`;
   }));
@@ -200,20 +203,24 @@ function drawPeople() {
      <td><input type="checkbox" data-up="${esc(p.key)}" ${p.uploader ? 'checked' : ''}></td></tr>`).join('')}</table>` : 'No employees yet.';
   $$('[data-up]', root).forEach(c => c.onchange = () => run('#mMsg', async () => {
     const ref = doc(db, 'uploaders', c.dataset.up);
-    await (c.checked ? setDoc(ref, { enabled: true }) : deleteDoc(ref));
-    people.find(p => p.key === c.dataset.up).uploader = c.checked;
-    drawUploaders();
+    await (c.checked ? openUploader(c.dataset.up) : deleteDoc(ref));
+    await loadPeople();
     return `${c.dataset.up} ${c.checked ? 'can now' : 'can no longer'} upload.`;
   }));
-  $$('[data-reset]', root).forEach(b => b.onclick = async () => {
+  bindReset($('#people', root));
+}
+
+function bindReset(box) {
+  $$('[data-reset]', box).forEach(b => b.onclick = async () => {
     const p = people.find(x => x.key === b.dataset.reset);
-    if (!await ask(`<p>Reset registration of <b>${esc(p.key)}</b>? Their password stops working and they get a new code.</p>`, 'Reset')) return;
+    if (!await ask(`<p>Reset registration of <b>${esc(p.key)}</b>? Their password stops working and they register again.</p>`, 'Reset')) return;
     run('#mMsg', async () => {
       await setDoc(doc(db, 'masterlist', p.key), { empId: p.key, name: p.name, code: newCode(), ...(p.manual && { manual: true }) });
       await deleteDoc(doc(db, 'registrations', p.uid));
       await deleteDoc(doc(db, 'claims', p.key));
+      if (p.uploader) await openUploader(p.key);
       await loadPeople();
-      return 'Reset done. Give them the new code.';
+      return p.uploader ? 'Reset done. Ask them to register again within 24 hours.' : 'Reset done. Give them the new code.';
     });
   });
 }
