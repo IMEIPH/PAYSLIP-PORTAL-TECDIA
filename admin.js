@@ -19,12 +19,12 @@ export async function renderAdmin(el) {
     <label>…or upload the masterlist as Excel / CSV<input type="file" id="mFile" accept=".xlsx,.xls,.csv"></label>
     <p id="mMsg" class="msg"></p></div>
   <div class="card"><h2>Employees and uploaders</h2>
-    <p>Tick <b>Uploader</b> to let that ID upload payroll. Give each person their registration code privately.</p>
-    <p>A new uploader has <b>24 hours</b> to open the site, tap <b>Register</b> and choose a password. No code is needed.</p>
+    <p>Tick <b>Uploader</b> to let that ID upload payroll.</p>
+    <p>A new uploader has <b>24 hours</b> to open the site, tap <b>Register</b> and choose a password.</p>
     <form id="addUp"><label>Add an uploader by ID number<input id="upId" required autocomplete="off"></label><button>Add uploader</button></form>
     <p id="uMsg" class="msg"></p><div id="uploaders"></div>
     <input id="filter" placeholder="Search ID or name">
-    <div class="actions"><button id="csv" class="ghost">Download codes (CSV)</button></div>
+    <div class="actions"><button id="csv" class="ghost">Download list (CSV)</button></div>
     <div class="scroll" id="people">Loading…</div></div>
   <div class="card"><h2>Design</h2><p>Changes preview instantly. Press <b>Save design</b> to publish.</p>
     <div class="grid">${fields()}</div>
@@ -109,8 +109,6 @@ async function fromFile(file) {
   return save(XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' }));
 }
 
-const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
-
 const columns = () => ({ idCol: norm($('#gIdCol', root).value) || 'G', nameCol: norm($('#gNameCol', root).value) });
 const colIndex = letters => {
   if (!/^[A-Z]{1,2}$/.test(letters)) throw new Error('Enter a column letter, for example G.');
@@ -125,12 +123,11 @@ async function save(rows) {
     const head = rows.slice(0, 10).find(r => r.some(c => /NAME/.test(norm(c))));
     nameCols = (head || []).map((c, i) => /NAME/.test(norm(c)) && i !== idCol ? i : -1).filter(i => i >= 0);
   }
-  const existing = new Map(people.map(p => [p.key, p]));
   const list = new Map();
   for (const row of rows) {
     const key = empKey(row[idCol]);
     if (!/\d/.test(key)) continue; // skips blanks and header cells
-    list.set(key, { empId: key, name: nameCols.map(i => row[i]).filter(Boolean).join(', '), code: existing.get(key)?.code || newCode() });
+    list.set(key, { empId: key, name: nameCols.map(i => row[i]).filter(Boolean).join(', ') });
   }
   const items = [...list];
   if (!items.length) throw new Error(`No ID numbers found in column ${cfg.idCol}.`);
@@ -162,7 +159,7 @@ async function loadPeople() {
   drawPeople();
 }
 
-// openUntil = how long this uploader may register without a code
+// openUntil = how long this uploader ID may register
 const openUploader = key => setDoc(doc(db, 'uploaders', key), { enabled: true, openUntil: Date.now() + 864e5 });
 
 async function addUploader() {
@@ -172,7 +169,7 @@ async function addUploader() {
   // Only the admin reaches this screen, and only the admin may write these records (see firestore.rules).
   if (!p && !await ask(`<p><b>${esc(key)}</b> is not in the masterlist.</p><p>As admin, add this ID and make it an uploader?</p>`, 'Add')) return;
   run('#uMsg', async () => {
-    if (!p) await setDoc(doc(db, 'masterlist', key), { empId: key, name: '', code: newCode(), manual: true });
+    if (!p) await setDoc(doc(db, 'masterlist', key), { empId: key, name: '', manual: true });
     await openUploader(key);
     $('#upId', root).value = '';
     await loadPeople();
@@ -197,9 +194,8 @@ function drawUploaders() {
 function drawPeople() {
   const f = norm($('#filter', root).value);
   const list = people.filter(p => norm(p.key + ' ' + p.name).includes(f));
-  $('#people', root).innerHTML = list.length ? `<table><tr><th>ID</th><th>Name</th><th>Code</th><th>Registered</th><th>Uploader</th></tr>${list.slice(0, 300).map(p =>
-    `<tr><td>${esc(p.key)}</td><td>${esc(p.name)}</td><td><code>${esc(p.code)}</code></td>
-     <td>${p.uid ? `Yes <button class="ghost small" data-reset="${esc(p.key)}">Reset</button>` : 'No'}</td>
+  $('#people', root).innerHTML = list.length ? `<table><tr><th>ID</th><th>Name</th><th>Registered</th><th>Uploader</th></tr>${list.slice(0, 300).map(p =>
+    `<tr><td>${esc(p.key)}</td><td>${esc(p.name)}</td><td>${p.uid ? `Yes <button class="ghost small" data-reset="${esc(p.key)}">Reset</button>` : 'No'}</td>
      <td><input type="checkbox" data-up="${esc(p.key)}" ${p.uploader ? 'checked' : ''}></td></tr>`).join('')}</table>` : 'No employees yet.';
   $$('[data-up]', root).forEach(c => c.onchange = () => run('#mMsg', async () => {
     const ref = doc(db, 'uploaders', c.dataset.up);
@@ -215,21 +211,20 @@ function bindReset(box) {
     const p = people.find(x => x.key === b.dataset.reset);
     if (!await ask(`<p>Reset registration of <b>${esc(p.key)}</b>? Their password stops working and they register again.</p>`, 'Reset')) return;
     run('#mMsg', async () => {
-      await setDoc(doc(db, 'masterlist', p.key), { empId: p.key, name: p.name, code: newCode(), ...(p.manual && { manual: true }) });
       await deleteDoc(doc(db, 'registrations', p.uid));
       await deleteDoc(doc(db, 'claims', p.key));
       if (p.uploader) await openUploader(p.key);
       await loadPeople();
-      return p.uploader ? 'Reset done. Ask them to register again within 24 hours.' : 'Reset done. Give them the new code.';
+      return p.uploader ? 'Reset done. Ask them to register again within 24 hours.' : 'Reset done. They can register again.';
     });
   });
 }
 
 function csv() {
   const q = v => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const text = '\ufeffID,Name,Registration code,Registered\n' + people.map(p => [p.key, p.name, p.code, p.uid ? 'Yes' : 'No'].map(q).join(',')).join('\n');
+  const text = '\ufeffID,Name,Registered\n' + people.map(p => [p.key, p.name, p.uid ? 'Yes' : 'No'].map(q).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  a.download = 'registration-codes.csv';
+  a.download = 'employee-list.csv';
   a.click();
 }

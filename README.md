@@ -32,13 +32,13 @@ Employees see their latest payslip and the 4 before it. Older ones stay stored.
 ## D. First run
 1. Open your link → **Admin sign in (Google)**.
 2. **Backend**: sync the masterlist, set your design, **Save design**.
-3. **Download codes (CSV)** and give each employee *only their own* code.
+3. Tell employees to register with their ID number.
 4. **Upload Payroll**: choose the Excel file. Check **Column matching** and **Preview first payslip** against the spreadsheet. Press **Save mapping** to keep your corrections.
-5. Employee: open link → **Register** (ID + code + new password) → **Sign in** → pick payroll date → Save as PDF or Print.
-6. To add an uploader: Backend → **Add an uploader by ID number**, type the ID. Within 24 hours they tap **Register** (code left empty) and choose a password, then use **Upload payroll** on the front page.
+5. Employee: open link → **Register** (ID + new password) → **Sign in** → pick payroll date → Save as PDF or Print.
+6. To add an uploader: Backend → **Add an uploader by ID number**, type the ID. Within 24 hours they tap **Register** and choose a password, then use **Upload payroll** on the front page.
 
 ## Things to know
-- **Forgot password:** Backend → *Reset* beside their ID → give them the new code.
+- **Forgot password:** Backend → *Reset* beside their ID → they register again.
 - **Resigned employee:** remove from the masterlist and sync → choose *Remove access*.
 - **Free limits:** about 50,000 reads and 20,000 writes per day; 1 payslip = 1 write.
 - **Mass registration:** Firebase limits new accounts from one internet connection (about 100 per hour).

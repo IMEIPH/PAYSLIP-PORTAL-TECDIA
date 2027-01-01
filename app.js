@@ -42,7 +42,6 @@ $('#authForm').onsubmit = async ev => {
 };
 
 async function register(id, pw) {
-  const code = $('#authCode').value.trim().toUpperCase();
   if (pw !== $('#authPw2').value) throw new Error('Passwords do not match.');
   if (pw.length < 8) throw new Error('Password must be at least 8 characters.');
   if ((await getDoc(doc(db, 'claims', id))).exists()) throw new Error('This ID is already registered. Use "Sign in", or ask the office to reset it.');
@@ -50,12 +49,12 @@ async function register(id, pw) {
   const { user } = await createUserWithEmailAndPassword(auth, `e.${rand}@payslip.example.com`, pw);
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'registrations', user.uid), { empId: id, code });
+    batch.set(doc(db, 'registrations', user.uid), { empId: id });
     batch.set(doc(db, 'claims', id), { uid: user.uid, email: user.email });
     await batch.commit();
   } catch (e) {
     await deleteUser(user).catch(() => {});
-    if (e.code === 'permission-denied') throw new Error(code ? 'ID or registration code is not in the masterlist.' : 'Enter your registration code. Uploaders without a code: ask the admin to add your ID again.');
+    if (e.code === 'permission-denied') throw new Error('This ID number is not in the masterlist. Check it, or ask the payroll office. Uploaders: ask the admin to add your ID again.');
     throw e;
   }
 }
